@@ -8,7 +8,7 @@ import { label, meldText, rng, sorted } from './tiles'
 const BAND = {
   plugin: 'mah-jong',
   component: 'AbovePrompt',
-  props: { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 80, scroll: { offset: 0, bodyRows: 10 }, view: {} },
+  props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 80, scroll: { offset: 0, bodyRows: 10 }, view: {} },
 } as const
 
 test('tiles draw three cells wide, melds as one word', () => {
@@ -78,6 +78,12 @@ test('shanten: how far from ready', () => {
   expect(shanten([...ready, 'p8'])).toBe(-1)
   // one tile off: 44筒 67筒 123條 56條 9萬
   expect(shanten(['p4', 'p4', 'p6', 'p7', 's1', 's2', 's3', 's5', 's6', 'm9'])).toBe(1)
+  // the pair may come out of a triplet: 111 234 with 1 the pair, or 11 1 234
+  expect(shanten(['m1', 'm1', 'm1', 'm2', 'm3'])).toBe(-1)
+  // one suit alone, its tiles shared between runs, triplets and the pair
+  expect(shanten(['p1', 'p1', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p9', 'p9'])).toBe(0)
+  // honors make no runs: three lone winds are three loose tiles
+  expect(shanten(['z1', 'z2', 'z3', 'm1', 'm9', 'p1', 'p9'])).toBe(4)
 })
 
 test('a bot throws its loosest tile, keeping what is near ready', () => {
@@ -96,8 +102,9 @@ test('a bot wins when it can, and calls only what brings it nearer', () => {
   expect(botClaim(['z5', 'z5', 'm1', 'm4', 'm7', 'p2', 'p5'], 'z5', false)?.kind).toBe('pon')
 })
 
-test('a whole hand plays out: someone wins or the wall runs dry, every tile accounted for', () => {
-  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+// a test per hand, each with room to run: mods run without a JIT, and a whole hand is heavy
+for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+  test(`a whole hand plays out: someone wins or the wall runs dry, every tile accounted for (seed ${seed})`, { timeoutMs: 30_000 }, () => {
     let t = deal(rng(seed))
     for (let i = 0; i < 400 && t.phase !== 'over'; i++) {
       if (t.phase === 'discard') t = discard({ ...t, cursor: t.hand.length })
@@ -117,8 +124,8 @@ test('a whole hand plays out: someone wins or the wall runs dry, every tile acco
     // a bot's winning tile, drawn or taken from a river, sits in no hand or river; yours is drawn
     const loose = t.win && t.win.who !== YOU ? 1 : 0
     expect(t.wall.length + held + loose).toBe(144)
-  }
-})
+  })
+}
 
 test('your own kans: four alike face down (暗槓), the fourth tile on a pon (加槓), each with a replacement draw', () => {
   const pon = { kind: 'pon' as const, tiles: ['z5', 'z5', 'z5'] }
