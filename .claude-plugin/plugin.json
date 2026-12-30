@@ -1,6 +1,6 @@
 {
   "name": "mah-jong",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Taiwanese 16-tile mahjong against three bots, played in a four-row band above the prompt.",
   "author": {
     "name": "Ian Chu"
