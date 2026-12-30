@@ -97,56 +97,103 @@ export function isWinning(concealed: readonly Tile[]): boolean {
   return false
 }
 
+// How far a hand is from ready is counted suit by suit. A suit's nine counts are one number, a
+// base-5 digit a slot, and what it can make is worked out once and kept: a bot weighing each throw
+// changes one suit at a time, so nearly every suit it asks about is already known.
+const POW = [1, 5, 25, 125, 625, 3125, 15625, 78125, 390625]
+// five melds at most, so an entry for each number of melds from none to five
+const MELDS = 6
+// for each number of melds, the most partials (a pair, 45, 46) left beside them; -1 when the suit
+// does not hold that many melds
+type Makes = readonly number[]
+const NOTHING: Makes = [0, -1, -1, -1, -1, -1]
+const NEVER: Makes = [-1, -1, -1, -1, -1, -1]
+// the suits' and the honors' (which make no runs), and the same with a pair set aside
+const KEPT_MAX = 20000
+const plain = [new Map<number, Makes>(), new Map<number, Makes>()] as const
+const paired = [new Map<number, Makes>(), new Map<number, Makes>()] as const
+
+const digit = (code: number, r: number) => Math.floor(code / POW[r]!) % 5
+
+function keep(kept: Map<number, Makes>, code: number, makes: Makes): Makes {
+  if (kept.size >= KEPT_MAX) kept.clear()
+  kept.set(code, makes)
+  return makes
+}
+
+// what the tiles make, taking the lowest slot first: a meld or a partial from it, or none
+function makes(code: number, honors: 0 | 1): Makes {
+  if (code === 0) return NOTHING
+  const known = plain[honors].get(code)
+  if (known) return known
+  let r = 0
+  while (digit(code, r) === 0) r++
+  const n = digit(code, r)
+  const one = POW[r]!
+  const best = [...makes(code - n * one, honors)]
+  const meld = (rest: number) => {
+    const m = makes(rest, honors)
+    for (let k = 1; k < MELDS; k++) if (m[k - 1]! > best[k]!) best[k] = m[k - 1]!
+  }
+  const partial = (rest: number) => {
+    const m = makes(rest, honors)
+    for (let k = 0; k < MELDS; k++) if (m[k]! >= 0 && m[k]! + 1 > best[k]!) best[k] = m[k]! + 1
+  }
+  const next = !honors && r <= 7 && digit(code, r + 1) > 0
+  const after = !honors && r <= 6 && digit(code, r + 2) > 0
+  if (n >= 3) meld(code - 3 * one)
+  if (next && after) meld(code - one - POW[r + 1]! - POW[r + 2]!)
+  if (n >= 2) partial(code - 2 * one)
+  if (next) partial(code - one - POW[r + 1]!)
+  if (after) partial(code - one - POW[r + 2]!)
+  return keep(plain[honors], code, best)
+}
+
+// the same with one pair set aside, whichever leaves the most
+function makesPaired(code: number, honors: 0 | 1): Makes {
+  const known = paired[honors].get(code)
+  if (known) return known
+  let best = NEVER
+  for (let r = 0; r < 9; r++) if (digit(code, r) >= 2) best = most(best, makes(code - 2 * POW[r]!, honors))
+  return keep(paired[honors], code, best)
+}
+
+const most = (a: Makes, b: Makes): Makes => a.map((n, k) => Math.max(n, b[k]!))
+
+// two suits' together
+function join(a: Makes, b: Makes): Makes {
+  const out = [...NEVER]
+  for (let i = 0; i < MELDS; i++) {
+    if (a[i]! < 0) continue
+    for (let j = 0; i + j < MELDS; j++) if (b[j]! >= 0) out[i + j] = Math.max(out[i + j]!, a[i]! + b[j]!)
+  }
+  return out
+}
+
 // how many tiles short of ready (聽牌) the concealed tiles are: 0 ready, -1 complete. They need
 // floor(n / 3) melds; each meld counts two, each partial (a pair, 45, 46) one, the pair one more
 export function shanten(concealed: readonly Tile[]): number {
-  const c = counts(concealed)
-  if (!c) return Infinity
+  const codes = [0, 0, 0, 0]
+  for (const t of concealed) {
+    const i = slot(t)
+    if (i < 0) return Infinity
+    codes[Math.floor(i / 9)]! += POW[i % 9]!
+  }
   const need = Math.floor(concealed.length / 3)
-  const memo = new Map<string, number>()
-  // the most melds (two each) and partials (one each) from slot i on, with m and p already taken
-  const most = (i: number, m: number, p: number): number => {
-    while (i < 34 && c[i] === 0) i++
-    if (i === 34) return 2 * m + Math.min(p, need - m)
-    const key = `${i}:${m}:${p}:${c.slice(i).join('')}`
-    const known = memo.get(key)
-    if (known !== undefined) return known
-    const run = i < 27 && i % 9 <= 6
-    const pairable = i < 27 && i % 9 <= 7
-    let best = 0
-    const tryTake = (take: [number, number][], dm: number, dp: number) => {
-      if (take.some(([k, n]) => c[k]! < n)) return
-      for (const [k, n] of take) c[k]! -= n
-      best = Math.max(best, most(i, m + dm, p + dp))
-      for (const [k, n] of take) c[k]! += n
-    }
-    // a meld past the limit still pays, standing in for a partial
-    if (m < need) {
-      tryTake([[i, 3]], 1, 0)
-      if (run) tryTake([[i, 1], [i + 1, 1], [i + 2, 1]], 1, 0)
-    }
-    if (m + p < need) {
-      tryTake([[i, 2]], 0, 1)
-      if (pairable) tryTake([[i, 1], [i + 1, 1]], 0, 1)
-      if (run) tryTake([[i, 1], [i + 2, 1]], 0, 1)
-    }
-    // or leave this slot's tiles loose
-    const n = c[i]!
-    c[i] = 0
-    best = Math.max(best, most(i + 1, m, p))
-    c[i] = n
-    memo.set(key, best)
-    return best
+  let without = NOTHING
+  let withPair = NEVER
+  codes.forEach((code, s) => {
+    const honors = s === 3 ? 1 : 0
+    const m = makes(code, honors)
+    withPair = most(join(withPair, m), join(without, makesPaired(code, honors)))
+    without = join(without, m)
+  })
+  let best = 0
+  for (let k = 0; k <= need; k++) {
+    if (without[k]! >= 0) best = Math.max(best, 2 * k + Math.min(without[k]!, need - k))
+    if (withPair[k]! >= 0) best = Math.max(best, 2 * k + Math.min(withPair[k]!, need - k) + 1)
   }
-  let best = 2 * need - most(0, 0, 0)
-  for (let i = 0; i < 34; i++) {
-    if (c[i]! < 2) continue
-    c[i]! -= 2
-    memo.clear()
-    best = Math.min(best, 2 * need - most(0, 0, 0) - 1)
-    c[i]! += 2
-  }
-  return best
+  return 2 * need - best
 }
 
 // how much a tile leans on its neighbours: the same tile, then one and two apart in its suit
