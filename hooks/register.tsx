@@ -24,13 +24,15 @@
 // With the color off the focus ring is the cursor: a click, Tab or the arrows move the cursor with
 // it, and a/d, a draw or a call move the ring onto the cursor.
 // The bots play on a fixed beat.
-// /mj shows or hides the band, /mj-deal starts a new game.
+// /mj shows or hides the band, /mj-deal starts a new game. One game of the marketplace has the band at
+// a time (seat.ts): either command calls this one up.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, StateDollar } from 'claude-code'
 
 import type { Claim, Table } from '../types'
 import { WIND_NAMES, YOU, call, canTsumo, deal, discard, move, nextHand, pass, reach, seatWind, select, selfKan, step, tsumo, waiting, yourKans } from './table'
 import { total } from './score'
+import { isSeated, restoreSeat, takeSeat } from './seat'
 import { color, glyph, label, meldText, name, rng } from './tiles'
 
 const REF = { plugin: 'mah-jong', key: 'table' } as const
@@ -111,10 +113,11 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     // a new session deals; a hot reload keeps the table it holds
     if ((await $.state.get(REF)).version === 0) await $.state.set(REF, deal(Math.random))
+    await restoreSeat($)
     beat?.cancel()
     beat = $.clock.every(BEAT_MS, () => {
       void (async () => {
-        if (await read($, isHidden)) return
+        if ((await read($, isHidden)) || !(await isSeated($))) return
         if ((await read($, table)).phase !== 'ai') return
         await update($, table, step)
         await flashShout($)
@@ -127,7 +130,9 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'mj' }, async $ => {
-    const hidden = await update($, isHidden, h => !h)
+    const wasSeated = await isSeated($)
+    if (!wasSeated) await takeSeat($)
+    const hidden = await update($, isHidden, h => wasSeated && !h)
     return { text: hidden ? 'Mah-jong hidden (/mj brings it back).' : 'Mah-jong shown above the prompt.' }
   })
   on('command.run', { command: 'mj-deal' }, async $ => {
@@ -135,6 +140,7 @@ export const register: Register = on => {
     // the new game's calls count from one again
     await update($, flash, () => ({ seen: 0, shown: 0 }))
     await update($, isHidden, () => false)
+    await takeSeat($)
     return { text: 'Mah-jong: a new game is dealt.' }
   })
 
@@ -151,7 +157,7 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    if (e.props.hasSurvey || (await read($, isHidden))) return next(e)
+    if (e.props.hasSurvey || (await read($, isHidden)) || !(await isSeated($))) return next(e)
     const { Box, Text, Button } = $.ui.resolve(e)
     const t = await read($, table)
     band = e.requestId

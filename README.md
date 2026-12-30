@@ -65,6 +65,8 @@ claude plugin install mah-jong@claude-mods-games
 - `/mj`：隱藏或叫回牌桌（老闆來了的時候）
 - `/mj-deal`：重新開一將，分數歸零
 
+裝了多個 [claude-mods-games](https://github.com/IanYHChu/claude-mods-games) 遊戲時，一次只會出現一個，按鍵才不會互相干擾：用哪個遊戲的指令，就換成哪個，其他的停在原處等你回來。下次開新 session 會接著上次玩的那個。
+
 ## 牌桌怎麼看
 
 - **第一、二列**：左到右是上家、對家、下家，顯示他們吃碰槓攤下的牌與花數（`5筒x3` 是碰、`5筒x4` 是槓、`暗槓` 看不到是哪張）；還沒吃碰前顯示他的風位，莊家標「莊」。最右邊是剛發生的事和輪到誰
@@ -91,7 +93,7 @@ claude plugin install mah-jong@claude-mods-games
 
 ## 安全性
 
-Claude Code 的 mod 沒有 sandbox，所以這裡列出 mah-jong 做的全部事情：用 Mods API 畫牌桌、保存牌局、計時，以及註冊 `/mj` 和 `/mj-deal` 指令。它不讀寫檔案、不連網路、不執行程式，也不看你跟 Claude 的對話或工具呼叫。程式只 import Mods API 和自己的檔案，可以用 `claude plugin validate .` 自己確認它掛了哪些 hook、呼叫了哪些 API。
+Claude Code 的 mod 沒有 sandbox，所以這裡列出 mah-jong 做的全部事情：用 Mods API 畫牌桌、保存牌局、計時，註冊 `/mj` 和 `/mj-deal` 指令，以及讀取同系列其他遊戲上次被叫出來的時間（好知道該輪到誰出現）。它不讀寫檔案、不連網路、不執行程式，也不看你跟 Claude 的對話或工具呼叫。程式只 import Mods API 和自己的檔案，可以用 `claude plugin validate .` 自己確認它掛了哪些 hook、呼叫了哪些 API。
 
 [claude-mods-games](https://github.com/IanYHChu/claude-mods-games) marketplace 會檢查每個鎖定版本，結果公布在 [CAPABILITIES.md](https://github.com/IanYHChu/claude-mods-games/blob/main/CAPABILITIES.md)。
 
